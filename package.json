@@ -1,0 +1,38 @@
+{
+  "name": "@ring0/github-action",
+  "version": "0.1.0",
+  "description": "Open-source ring0run/setup-ring0 GitHub Action and ephemeral microVM runner workflow templates for ring0.run.",
+  "homepage": "https://ring0.run",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ring0run/setup-ring0.git"
+  },
+  "type": "module",
+  "files": [
+    "action.yml",
+    "examples",
+    "AGENTS.md",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "tsc -p tsconfig.json && node --test .test-dist/tests/*.test.js"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "typescript": "^5.8.3"
+  },
+  "keywords": [
+    "ring0",
+    "github-actions",
+    "ephemeral-runners",
+    "self-hosted-runner",
+    "microvm",
+    "ci"
+  ],
+  "license": "MIT"
+}

@@ -1,0 +1,54 @@
+name: Orchestrate ring0 MicroVMs via CLI
+
+on:
+  workflow_dispatch:
+    inputs:
+      sandbox_size:
+        description: "MicroVM size tier"
+        required: false
+        default: "default"
+        type: choice
+        options:
+          - micro
+          - small
+          - default
+          - large
+          - xlarge
+
+jobs:
+  run-in-ring0-sandbox:
+    name: Provision, Test & Hibernate ring0 MicroVM
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup ring0 CLI
+        id: ring0
+        uses: ring0run/setup-ring0@v1
+        with:
+          version: latest
+          api-key: ${{ secrets.RING0_API_KEY }}
+          api-url: https://api.ring0.run
+
+      - name: Verify CLI installation
+        run: |
+          echo "CLI path: ${{ steps.ring0.outputs.cli-path }}"
+          echo "CLI version: ${{ steps.ring0.outputs.version }}"
+          ring0 --version
+
+      - name: Provision dedicated microVM and run verification commands
+        id: sandbox
+        run: |
+          SBX_ID="$(ring0 new --name "gh-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" --size "${{ inputs.sandbox_size || 'default' }}" --json | jq -r '.id')"
+          echo "sandbox_id=${SBX_ID}" >> "${GITHUB_OUTPUT}"
+          ring0 exec "${SBX_ID}" -- uname -a
+          ring0 exec "${SBX_ID}" -- docker --version
+
+      - name: Hibernate or destroy microVM on completion
+        if: always() && steps.sandbox.outputs.sandbox_id != ''
+        run: |
+          # Destroy ephemeral CI microVM so compute billing stops immediately.
+          # To keep a warm template asleep with zero compute billing instead, use:
+          #   ring0 hibernate "${{ steps.sandbox.outputs.sandbox_id }}"
+          ring0 destroy "${{ steps.sandbox.outputs.sandbox_id }}"

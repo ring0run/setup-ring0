@@ -1,0 +1,236 @@
+name: "Setup ring0 CLI"
+description: "Install the ring0 CLI with strict SHA-256 verification and configure credentials for ring0.run Linux microVMs and ephemeral runners."
+author: "ring0.run"
+
+branding:
+  icon: "terminal"
+  color: "blue"
+
+inputs:
+  version:
+    description: "CLI release version to install ('latest' or a release tag like 'v0.1.0')."
+    required: false
+    default: "latest"
+  api-key:
+    description: "Optional ring0.run API key exported to RING0_API_KEY in GITHUB_ENV (masked automatically)."
+    required: false
+    default: ""
+  api-url:
+    description: "ring0.run Control Plane API base URL exported to RING0_API_URL."
+    required: false
+    default: "https://api.ring0.run"
+  release-base-url:
+    description: "Base URL hosting prebuilt ring0 CLI archives and SHA256SUMS.txt."
+    required: false
+    default: "https://releases.ring0.run"
+
+outputs:
+  cli-path:
+    description: "Absolute path to the installed ring0 binary."
+    value: ${{ steps.install.outputs.cli-path }}
+  version:
+    description: "Installed ring0 CLI version."
+    value: ${{ steps.install.outputs.version }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Install and verify ring0 CLI
+      id: install
+      shell: bash
+      env:
+        INPUT_VERSION: ${{ inputs.version }}
+        INPUT_API_KEY: ${{ inputs.api-key }}
+        INPUT_API_URL: ${{ inputs.api-url }}
+        INPUT_RELEASE_BASE_URL: ${{ inputs.release-base-url }}
+      run: |
+        set -euo pipefail
+
+        TMP_DIR=""
+        cleanup() {
+          if [ -n "${TMP_DIR}" ] && [ -d "${TMP_DIR}" ]; then
+            rm -rf "${TMP_DIR}"
+          fi
+        }
+        trap cleanup EXIT
+
+        if [ -n "${INPUT_API_KEY:-}" ]; then
+          printf '::add-mask::%s\n' "${INPUT_API_KEY}"
+        fi
+
+        RAW_OS="$(uname -s)"
+        case "${RAW_OS}" in
+          Linux)  OS="linux" ;;
+          Darwin) OS="darwin" ;;
+          *)
+            echo "::error::Unsupported operating system: ${RAW_OS} (supported: Linux, Darwin)"
+            exit 1
+            ;;
+        esac
+
+        RAW_ARCH="$(uname -m)"
+        case "${RAW_ARCH}" in
+          x86_64|amd64)  ARCH="x86_64" ;;
+          arm64|aarch64) ARCH="arm64" ;;
+          *)
+            echo "::error::Unsupported CPU architecture: ${RAW_ARCH} (supported: x86_64, arm64)"
+            exit 1
+            ;;
+        esac
+
+        case "${OS}-${ARCH}" in
+          linux-x86_64|darwin-arm64|darwin-x86_64) ;;
+          *)
+            echo "::error::No prebuilt ring0 CLI archive is published for ${OS}-${ARCH} (supported: linux-x86_64, darwin-arm64, darwin-x86_64)."
+            exit 1
+            ;;
+        esac
+
+        if command -v sha256sum >/dev/null 2>&1; then
+          SHA_TOOL="sha256sum"
+        elif command -v shasum >/dev/null 2>&1; then
+          SHA_TOOL="shasum"
+        else
+          echo "::error::Neither sha256sum nor shasum is installed (required for SHA-256 verification)."
+          exit 1
+        fi
+
+        if ! command -v tar >/dev/null 2>&1; then
+          echo "::error::tar is required to extract the ring0 CLI archive."
+          exit 1
+        fi
+
+        download_file() {
+          local src_url="$1"
+          local dest_path="$2"
+          case "${src_url}" in
+            file://*)
+              local local_path="${src_url#file://}"
+              if [ ! -f "${local_path}" ]; then
+                echo "::error::Local release asset not found: ${local_path}"
+                return 1
+              fi
+              cp "${local_path}" "${dest_path}"
+              ;;
+            *)
+              if command -v curl >/dev/null 2>&1; then
+                curl -fsSL --retry 3 --retry-delay 1 "${src_url}" -o "${dest_path}"
+              elif command -v wget >/dev/null 2>&1; then
+                wget -qO "${dest_path}" "${src_url}"
+              else
+                echo "::error::Neither curl nor wget is available in PATH."
+                return 1
+              fi
+              ;;
+          esac
+        }
+
+        compute_sha256() {
+          local target_file="$1"
+          if [ "${SHA_TOOL}" = "sha256sum" ]; then
+            sha256sum "${target_file}" | awk '{print tolower($1)}'
+          else
+            shasum -a 256 "${target_file}" | awk '{print tolower($1)}'
+          fi
+        }
+
+        VERSION_INPUT="${INPUT_VERSION:-latest}"
+        RELEASE_BASE="${INPUT_RELEASE_BASE_URL:-https://releases.ring0.run}"
+        RELEASE_BASE="${RELEASE_BASE%/}"
+
+        case "${VERSION_INPUT}" in
+          latest)
+            DOWNLOAD_DIR="${RELEASE_BASE}/latest"
+            ;;
+          v*)
+            DOWNLOAD_DIR="${RELEASE_BASE}/${VERSION_INPUT}"
+            ;;
+          *)
+            DOWNLOAD_DIR="${RELEASE_BASE}/v${VERSION_INPUT}"
+            ;;
+        esac
+
+        ARCHIVE_NAME="ring0-${OS}-${ARCH}.tar.gz"
+        ARCHIVE_URL="${DOWNLOAD_DIR}/${ARCHIVE_NAME}"
+        CHECKSUM_URL="${DOWNLOAD_DIR}/SHA256SUMS.txt"
+
+        TMP_DIR="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/setup-ring0.XXXXXX")"
+        ARCHIVE_PATH="${TMP_DIR}/${ARCHIVE_NAME}"
+        CHECKSUM_PATH="${TMP_DIR}/SHA256SUMS.txt"
+        EXTRACT_DIR="${TMP_DIR}/extract"
+
+        echo "Downloading ${ARCHIVE_NAME} from ${ARCHIVE_URL}..."
+        download_file "${ARCHIVE_URL}" "${ARCHIVE_PATH}"
+
+        echo "Downloading SHA256SUMS.txt from ${CHECKSUM_URL}..."
+        download_file "${CHECKSUM_URL}" "${CHECKSUM_PATH}"
+
+        EXPECTED_SHA="$(awk -v target="${ARCHIVE_NAME}" '
+          {
+            gsub(/\r$/, "", $0)
+            if (NF < 2) next
+            file = $2
+            sub(/^\*/, "", file)
+            sub(/^\.\//, "", file)
+            if (file == target) {
+              h = tolower($1)
+              if (length(h) == 64 && h ~ /^[0-9a-f]+$/) {
+                print h
+                exit
+              }
+            }
+          }
+        ' "${CHECKSUM_PATH}")"
+
+        if [ -z "${EXPECTED_SHA}" ]; then
+          echo "::error::SHA256SUMS.txt did not contain a valid SHA-256 entry for ${ARCHIVE_NAME}."
+          exit 1
+        fi
+
+        ACTUAL_SHA="$(compute_sha256 "${ARCHIVE_PATH}")"
+        if [ "${ACTUAL_SHA}" != "${EXPECTED_SHA}" ]; then
+          echo "::error::SHA-256 checksum mismatch for ${ARCHIVE_NAME} (expected ${EXPECTED_SHA}, got ${ACTUAL_SHA})."
+          exit 1
+        fi
+        echo "Verified SHA-256 checksum for ${ARCHIVE_NAME}: ${ACTUAL_SHA}"
+
+        mkdir -p "${EXTRACT_DIR}"
+        tar -xzf "${ARCHIVE_PATH}" -C "${EXTRACT_DIR}"
+
+        EXTRACTED_BIN="${EXTRACT_DIR}/ring0"
+        if [ ! -f "${EXTRACTED_BIN}" ]; then
+          echo "::error::Archive ${ARCHIVE_NAME} did not contain expected 'ring0' binary."
+          exit 1
+        fi
+
+        INSTALL_DIR="${HOME}/.local/bin"
+        mkdir -p "${INSTALL_DIR}"
+        CLI_PATH="${INSTALL_DIR}/ring0"
+        cp "${EXTRACTED_BIN}" "${CLI_PATH}.tmp.$$"
+        chmod 0755 "${CLI_PATH}.tmp.$$"
+        mv -f "${CLI_PATH}.tmp.$$" "${CLI_PATH}"
+
+        echo "${INSTALL_DIR}" >> "${GITHUB_PATH}"
+
+        API_URL="${INPUT_API_URL:-https://api.ring0.run}"
+        {
+          echo "RING0_API_URL=${API_URL}"
+          if [ -n "${INPUT_API_KEY:-}" ]; then
+            echo "RING0_API_KEY=${INPUT_API_KEY}"
+          fi
+        } >> "${GITHUB_ENV}"
+
+        DETECTED_VERSION=""
+        if RAW_VER="$("${CLI_PATH}" --version 2>/dev/null | head -n 1)"; then
+          DETECTED_VERSION="$(printf '%s' "${RAW_VER}" | awk '{print $NF}')"
+        fi
+        if [ -z "${DETECTED_VERSION}" ]; then
+          DETECTED_VERSION="${VERSION_INPUT}"
+        fi
+
+        {
+          echo "cli-path=${CLI_PATH}"
+          echo "version=${DETECTED_VERSION}"
+        } >> "${GITHUB_OUTPUT}"
+
+        echo "Installed ring0 (${DETECTED_VERSION}) to ${CLI_PATH}"

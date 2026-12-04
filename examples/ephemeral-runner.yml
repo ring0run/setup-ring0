@@ -1,0 +1,50 @@
+name: CI on ring0 Ephemeral Runners
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  build-and-test:
+    name: Build & Test (Dedicated Linux MicroVM)
+    # Boots a fresh dedicated Linux microVM on 1:1 US bare metal for this job,
+    # then destroys it automatically when the job finishes.
+    #
+    # Supported ring0 label overrides:
+    #   Size:     ring0-micro | ring0-small | ring0-default | ring0-large | ring0-xlarge
+    #   Hardware: ring0-kvm (opt-in /dev/kvm nested virtualization)
+    #   Cache:    ring0-snapshot:<snapshot-id> (boot from a warm-cache snapshot)
+    runs-on: [self-hosted, ring0, large]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Inspect dedicated runner environment
+        run: |
+          uname -a
+          nproc
+          free -h
+          docker --version
+
+      - name: Run unit and integration test suite
+        run: |
+          echo "Running tests inside a dedicated single-job ring0.run microVM..."
+          # Replace with your project's build/test command (e.g. npm test, pytest, cargo test)
+          true
+
+  android-or-nested-kvm-example:
+    name: Nested Virtualization Example (Optional)
+    if: false
+    runs-on: [self-hosted, ring0, ring0-large, ring0-kvm]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify /dev/kvm access inside ephemeral microVM
+        run: ls -l /dev/kvm
