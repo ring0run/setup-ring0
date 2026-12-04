@@ -9,7 +9,6 @@ Official GitHub Action (`ring0run/setup-ring0`) and ephemeral microVM runner wor
 
 ## Environment
 - Required: `RING0_API_KEY` (passed as `api-key` input for Mode 2 CLI setup, or configured via the `ring0-ci` GitHub App at https://ring0.run/console/ci-runners for Mode 1 runners)
-- Optional overrides: `RING0_API_URL` (defaults to `https://api.ring0.run`) and `RING0_EDGE_URL` (defaults to `https://on.ring0.run`)
 
 ## Local Verification
 ```bash

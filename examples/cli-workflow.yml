@@ -29,7 +29,6 @@ jobs:
         with:
           version: latest
           api-key: ${{ secrets.RING0_API_KEY }}
-          api-url: https://api.ring0.run
 
       - name: Verify CLI installation
         run: |

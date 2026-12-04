@@ -114,10 +114,8 @@ test("1. action.yml defines required composite metadata, inputs, outputs, maskin
   assert.match(actionYml, /^\s{2}version:\s*$/m);
   assert.match(actionYml, /default:\s+"latest"/);
   assert.match(actionYml, /^\s{2}api-key:\s*$/m);
-  assert.match(actionYml, /^\s{2}api-url:\s*$/m);
-  assert.match(actionYml, /default:\s+"https:\/\/api\.ring0\.run"/);
-  assert.match(actionYml, /^\s{2}release-base-url:\s*$/m);
-  assert.match(actionYml, /default:\s+"https:\/\/releases\.ring0\.run"/);
+  assert.doesNotMatch(actionYml, /^\s{2}api-url:\s*$/m);
+  assert.doesNotMatch(actionYml, /^\s{2}release-base-url:\s*$/m);
 
   assert.match(actionYml, /^\s{2}cli-path:\s*$/m);
   assert.match(actionYml, /steps\.install\.outputs\.cli-path/);
@@ -322,7 +320,7 @@ test("3. Example workflows are valid YAML and cover both ephemeral runner and se
   assertValidWorkflowYaml(cliYml, "examples/cli-workflow.yml");
   assert.match(cliYml, /uses:\s*ring0run\/setup-ring0@v1/);
   assert.match(cliYml, /api-key:\s*\$\{\{\s*secrets\.RING0_API_KEY\s*\}\}/);
-  assert.match(cliYml, /api-url:\s*https:\/\/api\.ring0\.run/);
+  assert.doesNotMatch(cliYml, /api-url:/);
   assert.match(cliYml, /steps\.ring0\.outputs\.cli-path/);
 });
 

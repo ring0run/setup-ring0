@@ -82,8 +82,6 @@ steps:
 | :--- | :--- | :--- | :--- |
 | `version` | No | `latest` | CLI release version (`latest` or release tag such as `v0.1.0`). |
 | `api-key` | No | `""` | Optional API key exported to `RING0_API_KEY` in `GITHUB_ENV` with `::add-mask::` log redaction. |
-| `api-url` | No | `https://api.ring0.run` | Control Plane API base URL exported to `RING0_API_URL`. |
-| `release-base-url` | No | `https://releases.ring0.run` | Base URL hosting `ring0-<os>-<arch>.tar.gz` and `SHA256SUMS.txt`. |
 
 ### Action Outputs
 

@@ -15,14 +15,6 @@ inputs:
     description: "Optional ring0.run API key exported to RING0_API_KEY in GITHUB_ENV (masked automatically)."
     required: false
     default: ""
-  api-url:
-    description: "ring0.run Control Plane API base URL exported to RING0_API_URL."
-    required: false
-    default: "https://api.ring0.run"
-  release-base-url:
-    description: "Base URL hosting prebuilt ring0 CLI archives and SHA256SUMS.txt."
-    required: false
-    default: "https://releases.ring0.run"
 
 outputs:
   cli-path:
@@ -41,8 +33,6 @@ runs:
       env:
         INPUT_VERSION: ${{ inputs.version }}
         INPUT_API_KEY: ${{ inputs.api-key }}
-        INPUT_API_URL: ${{ inputs.api-url }}
-        INPUT_RELEASE_BASE_URL: ${{ inputs.release-base-url }}
       run: |
         set -euo pipefail
 
@@ -212,9 +202,8 @@ runs:
 
         echo "${INSTALL_DIR}" >> "${GITHUB_PATH}"
 
-        API_URL="${INPUT_API_URL:-https://api.ring0.run}"
         {
-          echo "RING0_API_URL=${API_URL}"
+          echo "RING0_API_URL=https://api.ring0.run"
           if [ -n "${INPUT_API_KEY:-}" ]; then
             echo "RING0_API_KEY=${INPUT_API_KEY}"
           fi
