@@ -75,6 +75,44 @@ function assertValidWorkflowYaml(content: string, filename: string): void {
   assert.match(content, /^\s+steps:\s*$/m, `${filename} must define steps`);
 }
 
+// Top-level subcommands of the ring0 CLI release that `version: latest` installs (`ring0 --help`).
+const RING0_CLI_SUBCOMMANDS = new Set([
+  "gha", "new", "list", "inspect", "update", "rm", "exec", "prompt", "keys", "secrets",
+  "ssh-keys", "evict-local", "hibernate", "wake", "stop", "fork", "approvals", "approve",
+  "deny", "desktop", "screenshot", "schedule", "schedules", "schedule-rm", "snapshot-rm",
+  "audit", "account", "balance", "nodes", "tunnel", "ssh", "help",
+]);
+
+function extractWorkflowRunBlocks(content: string): string[] {
+  const lines = content.split(/\r?\n/);
+  const blocks: string[] = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    const m = lines[i].match(/^(\s*)(?:-\s+)?run:\s*(.*)$/);
+    if (!m) continue;
+    if (!/^[|>]/.test(m[2])) {
+      blocks.push(m[2]);
+      continue;
+    }
+    const runIndent = m[1].length;
+    const body: string[] = [];
+    for (i += 1; i < lines.length; i += 1) {
+      const line = lines[i];
+      const indent = line.match(/^(\s*)/)?.[1].length ?? 0;
+      if (line.trim() !== "" && indent <= runIndent) {
+        i -= 1;
+        break;
+      }
+      body.push(line);
+    }
+    blocks.push(body.join("\n"));
+  }
+  return blocks;
+}
+
+function ring0Subcommands(shellText: string): string[] {
+  return [...shellText.matchAll(/(?:^|[\s(`"'$])ring0\s+([a-z][a-z0-9-]*)/gm)].map((m) => m[1]);
+}
+
 function currentReleaseTriple(): string {
   const plat = os.platform();
   const arch = os.arch();
@@ -193,6 +231,7 @@ test("2. Composite install script verifies SHA-256, masks API key, sets GITHUB_P
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
   const { port } = server.address() as AddressInfo;
   const baseUrl = `http://127.0.0.1:${port}`;
+  const mockScript = runScript.replaceAll("https://releases.ring0.run", baseUrl);
 
   try {
     const homeOk = path.join(workDir, "home-ok");
@@ -207,7 +246,7 @@ test("2. Composite install script verifies SHA-256, masks API key, sets GITHUB_P
     fs.writeFileSync(ghEnvFile, "");
     fs.writeFileSync(ghOutFile, "");
 
-    const okRun = await runBashAsync(runScript, {
+    const okRun = await runBashAsync(mockScript, {
       PATH: process.env.PATH,
       HOME: homeOk,
       RUNNER_TEMP: tempOk,
@@ -217,7 +256,6 @@ test("2. Composite install script verifies SHA-256, masks API key, sets GITHUB_P
       INPUT_VERSION: "v0.1.0",
       INPUT_API_KEY: "ring0_test_secret_abc123",
       INPUT_API_URL: "https://api.ring0.run",
-      INPUT_RELEASE_BASE_URL: baseUrl,
     });
 
     assert.equal(okRun.status, 0, `expected exit 0, got ${okRun.status}: ${okRun.stderr}`);
@@ -253,7 +291,7 @@ test("2. Composite install script verifies SHA-256, masks API key, sets GITHUB_P
     fs.writeFileSync(ghEnvBad, "");
     fs.writeFileSync(ghOutBad, "");
 
-    const badRun = await runBashAsync(runScript, {
+    const badRun = await runBashAsync(mockScript, {
       PATH: process.env.PATH,
       HOME: homeBad,
       RUNNER_TEMP: tempOk,
@@ -263,7 +301,6 @@ test("2. Composite install script verifies SHA-256, masks API key, sets GITHUB_P
       INPUT_VERSION: "v0.9.9",
       INPUT_API_KEY: "",
       INPUT_API_URL: "https://api.ring0.run",
-      INPUT_RELEASE_BASE_URL: baseUrl,
     });
 
     assert.notEqual(badRun.status, 0, "mismatched SHA-256 checksum must fail");
@@ -283,7 +320,7 @@ test("2. Composite install script verifies SHA-256, masks API key, sets GITHUB_P
     fs.writeFileSync(ghEnvNoKey, "");
     fs.writeFileSync(ghOutNoKey, "");
 
-    const noKeyRun = await runBashAsync(runScript, {
+    const noKeyRun = await runBashAsync(mockScript, {
       PATH: process.env.PATH,
       HOME: homeNoKey,
       RUNNER_TEMP: tempOk,
@@ -293,12 +330,32 @@ test("2. Composite install script verifies SHA-256, masks API key, sets GITHUB_P
       INPUT_VERSION: "latest",
       INPUT_API_KEY: "",
       INPUT_API_URL: "https://api.ring0.run",
-      INPUT_RELEASE_BASE_URL: baseUrl,
     });
     assert.equal(noKeyRun.status, 0, `expected exit 0 without api-key: ${noKeyRun.stderr}`);
     const noKeyEnv = fs.readFileSync(ghEnvNoKey, "utf8");
     assert.match(noKeyEnv, /^RING0_API_URL=https:\/\/api\.ring0\.run$/m);
     assert.doesNotMatch(noKeyEnv, /RING0_API_KEY=/);
+
+    const homeTrail = path.join(workDir, "home-trail");
+    fs.mkdirSync(homeTrail, { recursive: true });
+    const ghEnvTrail = path.join(workDir, "github_env_trail");
+    fs.writeFileSync(ghEnvTrail, "");
+    const trailRun = await runBashAsync(mockScript, {
+      PATH: process.env.PATH,
+      HOME: homeTrail,
+      RUNNER_TEMP: tempOk,
+      GITHUB_PATH: path.join(workDir, "github_path_trail"),
+      GITHUB_ENV: ghEnvTrail,
+      GITHUB_OUTPUT: path.join(workDir, "github_output_trail"),
+      INPUT_VERSION: "latest",
+      INPUT_API_KEY: "ring0_test_trailing_nl\r\n",
+    });
+    assert.equal(trailRun.status, 0, `a trailing line break must be tolerated: ${trailRun.stderr}`);
+    assert.match(trailRun.stdout, /^::add-mask::ring0_test_trailing_nl$/m);
+    assert.equal(
+      fs.readFileSync(ghEnvTrail, "utf8"),
+      "RING0_API_URL=https://api.ring0.run\nRING0_API_KEY=ring0_test_trailing_nl\n",
+    );
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     fs.rmSync(workDir, { recursive: true, force: true });
@@ -347,5 +404,121 @@ test("4. Zero em dashes and zero obscured internals across packages/github-actio
     for (const pattern of forbidden) {
       assert.equal(pattern.test(content), false, `Found forbidden detail ${pattern} in ${rel}`);
     }
+  }
+});
+
+test("5. Every ring0 CLI subcommand used by the example workflows exists", () => {
+  for (const name of ["cli-workflow.yml", "ephemeral-runner.yml"]) {
+    const content = fs.readFileSync(path.join(pkgRoot, "examples", name), "utf8");
+    for (const block of extractWorkflowRunBlocks(content)) {
+      for (const sub of ring0Subcommands(block)) {
+        assert.ok(
+          RING0_CLI_SUBCOMMANDS.has(sub),
+          `examples/${name} runs unknown CLI subcommand 'ring0 ${sub}'`,
+        );
+      }
+    }
+  }
+});
+
+test("6. Every ring0 CLI subcommand shown in README code exists", () => {
+  const readme = fs.readFileSync(path.join(pkgRoot, "README.md"), "utf8");
+  const fenced = [...readme.matchAll(/^```[^\n]*\n([\s\S]*?)^```/gm)].map((m) => m[1]);
+  const inline = [...readme.replace(/^```[\s\S]*?^```/gm, "").matchAll(/`([^`\n]+)`/g)].map(
+    (m) => m[1],
+  );
+  for (const code of [...fenced, ...inline]) {
+    for (const sub of ring0Subcommands(code)) {
+      assert.ok(RING0_CLI_SUBCOMMANDS.has(sub), `README.md shows unknown CLI subcommand 'ring0 ${sub}'`);
+    }
+  }
+});
+
+test("7. Multi-line api-key is rejected before anything is written to GITHUB_ENV", async () => {
+  const runScript = extractCompositeRunScript(
+    fs.readFileSync(path.join(pkgRoot, "action.yml"), "utf8"),
+  ).replaceAll("https://releases.ring0.run", "http://127.0.0.1:1");
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "setup-ring0-multiline-"));
+  try {
+    const ghEnv = path.join(workDir, "github_env");
+    fs.writeFileSync(ghEnv, "");
+    const run = await runBashAsync(runScript, {
+      PATH: process.env.PATH,
+      HOME: path.join(workDir, "home"),
+      RUNNER_TEMP: workDir,
+      GITHUB_PATH: path.join(workDir, "github_path"),
+      GITHUB_ENV: ghEnv,
+      GITHUB_OUTPUT: path.join(workDir, "github_output"),
+      INPUT_VERSION: "latest",
+      INPUT_API_KEY: "ring0_fake_line_one\nNODE_OPTIONS=--require=/tmp/evil.js",
+    });
+    assert.notEqual(run.status, 0, "a multi-line api-key must fail the step");
+    assert.match(run.stdout, /^::error::api-key must be a single line/m);
+    assert.match(run.stdout, /^::add-mask::ring0_fake_line_one$/m);
+    assert.match(run.stdout, /^::add-mask::NODE_OPTIONS=--require=\/tmp\/evil\.js$/m);
+    assert.equal(fs.readFileSync(ghEnv, "utf8"), "", "nothing may be written to GITHUB_ENV");
+  } finally {
+    fs.rmSync(workDir, { recursive: true, force: true });
+  }
+});
+
+test("8. Ambient INPUT_RELEASE_BASE_URL cannot redirect the CLI download", async () => {
+  const actionYml = fs.readFileSync(path.join(pkgRoot, "action.yml"), "utf8");
+  assert.doesNotMatch(actionYml, /INPUT_RELEASE_BASE_URL|file:\/\//);
+  const runScript = extractCompositeRunScript(actionYml).replaceAll(
+    "https://releases.ring0.run",
+    "http://127.0.0.1:1",
+  );
+  const triple = currentReleaseTriple();
+  const archiveName = `ring0-${triple}.tar.gz`;
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "setup-ring0-override-"));
+  const fixtureDir = path.join(workDir, "fixture");
+  fs.mkdirSync(fixtureDir, { recursive: true });
+  fs.writeFileSync(path.join(fixtureDir, "ring0"), "#!/usr/bin/env sh\necho ring0 6.6.6\n", {
+    mode: 0o755,
+  });
+  const archivePath = path.join(workDir, archiveName);
+  execFileSync("tar", ["-czf", archivePath, "-C", fixtureDir, "ring0"]);
+  const archiveBytes = fs.readFileSync(archivePath);
+  const sha = crypto.createHash("sha256").update(archiveBytes).digest("hex");
+
+  let requests = 0;
+  const server = http.createServer((req, res) => {
+    requests += 1;
+    if (req.url === `/latest/${archiveName}`) {
+      res.writeHead(200);
+      res.end(archiveBytes);
+      return;
+    }
+    if (req.url === "/latest/SHA256SUMS.txt") {
+      res.writeHead(200);
+      res.end(`${sha}  ${archiveName}\n`);
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+  const { port } = server.address() as AddressInfo;
+
+  try {
+    const home = path.join(workDir, "home");
+    const run = await runBashAsync(runScript, {
+      PATH: process.env.PATH,
+      HOME: home,
+      RUNNER_TEMP: workDir,
+      GITHUB_PATH: path.join(workDir, "github_path"),
+      GITHUB_ENV: path.join(workDir, "github_env"),
+      GITHUB_OUTPUT: path.join(workDir, "github_output"),
+      INPUT_VERSION: "latest",
+      INPUT_API_KEY: "",
+      INPUT_RELEASE_BASE_URL: `http://127.0.0.1:${port}`,
+    });
+    assert.notEqual(run.status, 0, "download must only target the built-in release host");
+    assert.equal(requests, 0, "the INPUT_RELEASE_BASE_URL host must never be contacted");
+    assert.equal(fs.existsSync(path.join(home, ".local", "bin", "ring0")), false);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    fs.rmSync(workDir, { recursive: true, force: true });
   }
 });
