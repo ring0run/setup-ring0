@@ -1,6 +1,6 @@
 {
   "name": "@ring0/github-action",
-  "version": "0.1.0",
+  "version": "1.0.2",
   "description": "Open-source ring0run/setup-ring0 GitHub Action and ephemeral microVM runner workflow templates for ring0.run.",
   "homepage": "https://ring0.run",
   "repository": {
