@@ -44,8 +44,27 @@ runs:
         }
         trap cleanup EXIT
 
-        if [ -n "${INPUT_API_KEY:-}" ]; then
-          printf '::add-mask::%s\n' "${INPUT_API_KEY}"
+        API_KEY="${INPUT_API_KEY:-}"
+        while :; do
+          case "${API_KEY}" in
+            *$'\n'|*$'\r') API_KEY="${API_KEY%?}" ;;
+            *) break ;;
+          esac
+        done
+        case "${API_KEY}" in
+          *$'\n'*|*$'\r'*)
+            while IFS= read -r key_line; do
+              key_line="${key_line%$'\r'}"
+              if [ -n "${key_line}" ]; then
+                printf '::add-mask::%s\n' "${key_line}"
+              fi
+            done <<< "${API_KEY}"
+            echo "::error::api-key must be a single line; a line break would inject extra variables into GITHUB_ENV."
+            exit 1
+            ;;
+        esac
+        if [ -n "${API_KEY}" ]; then
+          printf '::add-mask::%s\n' "${API_KEY}"
         fi
 
         RAW_OS="$(uname -s)"
@@ -93,26 +112,14 @@ runs:
         download_file() {
           local src_url="$1"
           local dest_path="$2"
-          case "${src_url}" in
-            file://*)
-              local local_path="${src_url#file://}"
-              if [ ! -f "${local_path}" ]; then
-                echo "::error::Local release asset not found: ${local_path}"
-                return 1
-              fi
-              cp "${local_path}" "${dest_path}"
-              ;;
-            *)
-              if command -v curl >/dev/null 2>&1; then
-                curl -fsSL --retry 3 --retry-delay 1 "${src_url}" -o "${dest_path}"
-              elif command -v wget >/dev/null 2>&1; then
-                wget -qO "${dest_path}" "${src_url}"
-              else
-                echo "::error::Neither curl nor wget is available in PATH."
-                return 1
-              fi
-              ;;
-          esac
+          if command -v curl >/dev/null 2>&1; then
+            curl -fsSL --retry 3 --retry-delay 1 "${src_url}" -o "${dest_path}"
+          elif command -v wget >/dev/null 2>&1; then
+            wget -qO "${dest_path}" "${src_url}"
+          else
+            echo "::error::Neither curl nor wget is available in PATH."
+            return 1
+          fi
         }
 
         compute_sha256() {
@@ -125,8 +132,7 @@ runs:
         }
 
         VERSION_INPUT="${INPUT_VERSION:-latest}"
-        RELEASE_BASE="${INPUT_RELEASE_BASE_URL:-https://releases.ring0.run}"
-        RELEASE_BASE="${RELEASE_BASE%/}"
+        RELEASE_BASE="https://releases.ring0.run"
 
         case "${VERSION_INPUT}" in
           latest)
@@ -204,8 +210,8 @@ runs:
 
         {
           echo "RING0_API_URL=https://api.ring0.run"
-          if [ -n "${INPUT_API_KEY:-}" ]; then
-            echo "RING0_API_KEY=${INPUT_API_KEY}"
+          if [ -n "${API_KEY}" ]; then
+            echo "RING0_API_KEY=${API_KEY}"
           fi
         } >> "${GITHUB_ENV}"
 

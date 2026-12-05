@@ -50,4 +50,4 @@ jobs:
           # Destroy ephemeral CI microVM so compute billing stops immediately.
           # To keep a warm template asleep with zero compute billing instead, use:
           #   ring0 hibernate "${{ steps.sandbox.outputs.sandbox_id }}"
-          ring0 destroy "${{ steps.sandbox.outputs.sandbox_id }}"
+          ring0 rm "${{ steps.sandbox.outputs.sandbox_id }}"

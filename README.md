@@ -57,7 +57,7 @@ See [`ring0.run`](https://ring0.run) for full hardware specs and current pricing
 Instead of downloading toolchains, Docker layers, Cargo crates, or `node_modules` from scratch on every CI run:
 
 1. Boot a template microVM (`ring0 new --name ci-cache-base --size large`), install dependencies, and pre-warm your build caches.
-2. Take a persistent snapshot (`ring0 snapshot create <sandbox-id> --label ci-cache-main`).
+2. Take a persistent snapshot with the API (the CLI has no snapshot-create subcommand) and note the returned `snapshot_id`: `curl -fsS -X POST "https://api.ring0.run/api/v1/sandboxes/<sandbox-id>/snapshots" -H "Authorization: Bearer $RING0_API_KEY" -H "Content-Type: application/json" -d '{"label":"ci-cache-main"}'`.
 3. Hibernate the template microVM (`ring0 hibernate <sandbox-id>`) so it sleeps with zero compute billing between periodic cache refreshes.
 4. Set `cache_snapshot_id` on your CI integration (or add `ring0-snapshot:<id>` to `runs-on`) so every ephemeral runner boots warm with caches already on disk.
 
