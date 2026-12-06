@@ -77,10 +77,10 @@ function assertValidWorkflowYaml(content: string, filename: string): void {
 
 // Top-level subcommands of the ring0 CLI release that `version: latest` installs (`ring0 --help`).
 const RING0_CLI_SUBCOMMANDS = new Set([
-  "gha", "new", "list", "inspect", "update", "rm", "exec", "prompt", "keys", "secrets",
-  "ssh-keys", "evict-local", "hibernate", "wake", "stop", "fork", "approvals", "approve",
+  "auth", "self-update", "gha", "new", "list", "inspect", "update", "rm", "exec", "prompt",
+  "keys", "secrets", "ssh-keys", "hibernate", "wake", "stop", "fork", "approvals", "approve",
   "deny", "desktop", "screenshot", "schedule", "schedules", "schedule-rm", "snapshot-rm",
-  "audit", "account", "balance", "nodes", "tunnel", "ssh", "help",
+  "audit", "account", "balance", "tunnel", "ssh", "help",
 ]);
 
 function extractWorkflowRunBlocks(content: string): string[] {
