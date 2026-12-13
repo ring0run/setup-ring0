@@ -2,6 +2,8 @@
 
 Official GitHub Action and ephemeral runner workflow templates for running CI jobs on dedicated [`ring0.run`](https://ring0.run) Linux microVMs on 1:1 US bare metal.
 
+Your organization needs an active subscription to run jobs on Ring0 or create an API key.
+
 ## Using with AI Agents
 
 If you are using an AI coding agent with this repository, point it to [`AGENTS.md`](./AGENTS.md) and the live platform reference rather than relying on static README lists:
