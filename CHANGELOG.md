@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.0 (2026-12-22)
+
+
+### Features
+
+* **platform,web,docs:** ship Dec 14-20 platform releases, 12-provider audit, /status, /changelog, and autonomous ops walkthrough (532b8ce)
+
 ## 1.1.0 (2026-12-13)
 
 
